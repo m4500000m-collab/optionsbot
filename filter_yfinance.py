@@ -114,23 +114,20 @@ def run_once():
                     if cid in seen:
                         continue
 
-                    exp_short = str(exp)[5:10]
-                    row = (
-                        f"{sym:<4} {kind.upper()[:1]:<1}  {exp_short:<5} "
-                        f"{K:<4.0f} {bid:.2f}/{ask:.2f} {vol:<5} {delta:+.2f}"
-                    )
-                    candidates.append((spread, -vol, cid, row))
+                    kind_s = "C" if str(kind).lower().startswith("c") else "P"
+        row = (
+            f"{sym:<4} {kind_s} {exp_short} K:{K:.0f} V:{vol}\n"
+            f"  {bid:.2f}/{ask:.2f}  D:{delta:+.2f}"
+        )
+        candidates.append((spread, -vol, cid, row))
 
-    candidates.sort(key=lambda x: (x[0], x[1]))
-    top = candidates[:TOP_N]
+candidates.sort(key=lambda x: (x[0], x[1]))
+top = candidates[:TOP_N]
 
-    if top:
-        header = "SYM T EXP  STRK BID/ASK  VOL   DEL"
-        sep = "-" * 34
-        table = "\n".join([header, sep] + [item[3] for item in top])
-        msg = f"<b>Top {len(top)} Filtered Contracts</b>\n<pre>{table}</pre>"
+if top:
+    body = "\n\n".join(item[3] for item in top)
+   msg = f"<b>Top {len(top)} Filtered Contracts</b>\n<pre>{body}</pre>"
         send_tg(msg)
-
         for _, _, cid, _ in top:
             seen.add(cid)
         CACHE_FILE.write_text("\n".join(sorted(seen)), encoding="utf-8")
