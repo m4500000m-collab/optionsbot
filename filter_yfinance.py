@@ -126,8 +126,8 @@ top = candidates[:TOP_N]
 
 if top:
     body = "\n\n".join(item[3] for item in top)
-   msg = f"<b>Top {len(top)} Filtered Contracts</b>\n<pre>{body}</pre>"
-        send_tg(msg)
+    msg = f"<b>Top {len(top)} Filtered Contracts</b>\n<pre>{body}</pre>"
+    send_tg(msg)
         for _, _, cid, _ in top:
             seen.add(cid)
         CACHE_FILE.write_text("\n".join(sorted(seen)), encoding="utf-8")
