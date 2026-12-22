@@ -117,7 +117,7 @@ def run_once():
                     exp_short = str(exp)[5:10]
                     row = (
                         f"{sym:<4} {kind.upper()[:1]:<1}  {exp_short:<5} "
-                        f"{K:<5.0f} {bid:.2f}/{ask:.2f} {vol:<4} {delta:+.2f}"
+                        f"{K:<4.0f} {bid:.2f}/{ask:.2f} {vol:<5} {delta:+.2f}"
                     )
                     candidates.append((spread, -vol, cid, row))
 
@@ -125,8 +125,8 @@ def run_once():
     top = candidates[:TOP_N]
 
     if top:
-        header = "SYM  T  EXP    STRK  BID/ASK   VOL  DEL"
-        sep = "-" * len(header)
+        header = "SYM T EXP  STRK BID/ASK  VOL   DEL"
+        sep = "-" * 34
         table = "\n".join([header, sep] + [item[3] for item in top])
         msg = f"<b>Top {len(top)} Filtered Contracts</b>\n<pre>{table}</pre>"
         send_tg(msg)
