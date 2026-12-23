@@ -125,14 +125,14 @@ candidates.sort(key=lambda x: (x[0], x[1]))
 top = candidates[:TOP_N]
 
 if top:
-        body = "\n\n".join(item[3] for item in top)
-        msg = f"<b>Top {len(top)} Filtered Contracts</b>\n<pre>{body}</pre>"
-        send_tg(msg)
-        for _, _, cid, _ in top:
-            seen.add(cid)
-        CACHE_FILE.write_text("\n".join(sorted(seen)), encoding="utf-8")
-    else:
-        print("No picks matched.", flush=True)
+            body = "\n\n".join(item[3] for item in top)
+            msg = f"<b>Top {len(top)} Filtered Contracts</b>\n<pre>{body}</pre>"
+            send_tg(msg)
+            for _, _, cid, _ in top:
+                seen.add(cid)
+            CACHE_FILE.write_text("\n".join(sorted(seen)), encoding="utf-8")
+        else:
+            print("No picks matched.", flush=True)
 
 if __name__ == "__main__":
     run_once()
