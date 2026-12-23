@@ -124,7 +124,7 @@ def run_once():
 candidates.sort(key=lambda x: (x[0], x[1]))
 top = candidates[:TOP_N]
 
-f top:
+if top:
         body = "\n\n".join(item[3] for item in top)
         msg = f"<b>Top {len(top)} Filtered Contracts</b>\n<pre>{body}</pre>"
         send_tg(msg)
