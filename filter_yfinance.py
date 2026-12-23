@@ -131,8 +131,8 @@ if top:
             for _, _, cid, _ in top:
                 seen.add(cid)
             CACHE_FILE.write_text("\n".join(sorted(seen)), encoding="utf-8")
-else:
-       print("No picks matched.", flush=True)
+        else:
+            print("No picks matched.", flush=True)
 
 if __name__ == "__main__":
     run_once()
