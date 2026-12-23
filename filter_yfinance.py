@@ -132,7 +132,7 @@ if top:
                 seen.add(cid)
             CACHE_FILE.write_text("\n".join(sorted(seen)), encoding="utf-8")
 else:
-            print("No picks matched.", flush=True)
+       print("No picks matched.", flush=True)
 
 if __name__ == "__main__":
     run_once()
