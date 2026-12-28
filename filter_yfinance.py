@@ -122,9 +122,17 @@ def run_once() -> None:
                         continue
 
                     iv_raw = r.get("impliedVolatility")
-                    iv = float(iv_raw) if iv_raw is not None and math.isfinite(float(iv_raw)) and float(iv_raw) > 0 else None
+                    iv = (
+                        float(iv_raw)
+                        if iv_raw is not None and math.isfinite(float(iv_raw)) and float(iv_raw) > 0
+                        else None
+                    )
                     delta, theta = approx_greeks(side, spot, strike, exp, iv=iv)
-                    candidates.append((vol, sym, exp, side, strike, bid, ask, spread, delta, theta))
+                    if abs(theta) >= abs(delta) * 0.5:
+                        continue
+                    candidates.append(
+                        (vol, sym, exp, side, strike, bid, ask, spread, delta, theta)
+                    )
         except Exception as exc:
             print(f"ERR {sym}: {exc}", flush=True)
 
@@ -147,4 +155,4 @@ def run_once() -> None:
 
 
 if __name__ == "__main__":
-    run_once()
+    run_once(
