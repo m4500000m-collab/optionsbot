@@ -14,6 +14,10 @@ TOP_N = 8
 RISK_FREE_RATE = 0.045
 DEFAULT_IV = 0.35
 
+FAST_EMA = 9
+SLOW_EMA = 21
+RSI_PERIOD = 14
+
 
 def _norm_cdf(x: float) -> float:
     return 0.5 * (1.0 + math.erf(x / math.sqrt(2.0)))
@@ -69,6 +73,62 @@ def approx_greeks(
     return (delta, theta_daily)
 
 
+def _ema(values: list[float], period: int) -> float:
+    if not values:
+        return 0.0
+    k = 2.0 / (period + 1.0)
+    ema_val = values[0]
+    for v in values[1:]:
+        ema_val = v * k + ema_val * (1.0 - k)
+    return ema_val
+
+
+def _rsi(closes: list[float], period: int = RSI_PERIOD) -> float:
+    if len(closes) <= period:
+        return 50.0
+    gains = 0.0
+    losses = 0.0
+    for i in range(len(closes) - period, len(closes)):
+        diff = closes[i] - closes[i - 1]
+        if diff > 0:
+            gains += diff
+        else:
+            losses += -diff
+    avg_gain = gains / period
+    avg_loss = losses / period
+    if avg_loss == 0:
+        return 100.0
+    rs = avg_gain / avg_loss
+    return 100.0 - (100.0 / (1.0 + rs))
+
+
+def detect_bias(tk: yf.Ticker) -> tuple[str | None, float]:
+    """يرجع ('C' أو 'P' أو None) مع سعر الإغلاق الأخير."""
+    try:
+        hist = tk.history(period="5d", interval="15m")
+        if hist is None or hist.empty or "Close" not in hist:
+            hist = tk.history(period="1mo", interval="1d")
+        if hist is None or hist.empty or "Close" not in hist:
+            return (None, 0.0)
+
+        closes = [float(x) for x in hist["Close"].dropna().tolist()]
+        if len(closes) < SLOW_EMA + 2:
+            return (None, closes[-1] if closes else 0.0)
+
+        spot = closes[-1]
+        ema_fast = _ema(closes, FAST_EMA)
+        ema_slow = _ema(closes, SLOW_EMA)
+        rsi_val = _rsi(closes, RSI_PERIOD)
+
+        if ema_fast > ema_slow and spot >= ema_fast and rsi_val >= 52.0:
+            return ("C", spot)
+        if ema_fast < ema_slow and spot <= ema_fast and rsi_val <= 48.0:
+            return ("P", spot)
+        return (None, spot)
+    except Exception:
+        return (None, 0.0)
+
+
 def send_telegram(text: str) -> None:
     token = os.environ.get("TELEGRAM_BOT_TOKEN", "").strip()
     chat_id = os.environ.get("TELEGRAM_CHAT_ID", "").strip()
@@ -97,42 +157,39 @@ def run_once() -> None:
             if not exps:
                 continue
 
-            spot = 0.0
-            try:
-                hist = tk.history(period="1d")
-                if hist is not None and not hist.empty:
-                    spot = float(hist["Close"].iloc[-1])
-            except Exception:
-                spot = 0.0
+            bias, spot = detect_bias(tk)
+            if bias is None:
+                continue
 
             exp = exps[0]
             chain = tk.option_chain(exp)
-            for side, df in (("C", chain.calls), ("P", chain.puts)):
-                if df is None or df.empty:
-                    continue
-                for _, r in df.iterrows():
-                    bid = float(r.get("bid") or 0.0)
-                    ask = float(r.get("ask") or 0.0)
-                    vol = float(r.get("volume") or 0.0)
-                    strike = float(r.get("strike") or 0.0)
-                    if bid <= 0 or ask <= 0 or ask < bid:
-                        continue
-                    spread = ask - bid
-                    if spread < MIN_SPREAD or spread > MAX_SPREAD or vol < MIN_VOLUME:
-                        continue
+            df = chain.calls if bias == "C" else chain.puts
+            if df is None or df.empty:
+                continue
 
-                    iv_raw = r.get("impliedVolatility")
-                    iv = (
-                        float(iv_raw)
-                        if iv_raw is not None and math.isfinite(float(iv_raw)) and float(iv_raw) > 0
-                        else None
-                    )
-                    delta, theta = approx_greeks(side, spot, strike, exp, iv=iv)
-                    if abs(theta) >= abs(delta) * 0.5:
-                        continue
-                    candidates.append(
-                        (vol, sym, exp, side, strike, bid, ask, spread, delta, theta)
-                    )
+            for _, r in df.iterrows():
+                bid = float(r.get("bid") or 0.0)
+                ask = float(r.get("ask") or 0.0)
+                vol = float(r.get("volume") or 0.0)
+                strike = float(r.get("strike") or 0.0)
+                if bid <= 0 or ask <= 0 or ask < bid:
+                    continue
+                spread = ask - bid
+                if spread < MIN_SPREAD or spread > MAX_SPREAD or vol < MIN_VOLUME:
+                    continue
+
+                iv_raw = r.get("impliedVolatility")
+                iv = (
+                    float(iv_raw)
+                    if iv_raw is not None and math.isfinite(float(iv_raw)) and float(iv_raw) > 0
+                    else None
+                )
+                delta, theta = approx_greeks(bias, spot, strike, exp, iv=iv)
+                if abs(theta) >= abs(delta) * 0.5:
+                    continue
+                candidates.append(
+                    (vol, sym, exp, bias, strike, bid, ask, spread, delta, theta)
+                )
         except Exception as exc:
             print(f"ERR {sym}: {exc}", flush=True)
 
@@ -146,8 +203,9 @@ def run_once() -> None:
     lines = ["Options Picks (Ask/Bid):"]
     for vol, sym, exp, side, strike, bid, ask, spread, delta, theta in top:
         strike_fmt = int(strike) if float(strike).is_integer() else strike
+        bias_tag = "EMA↑" if side == "C" else "EMA↓"
         lines.append(
-            f"{sym} {exp} {side}{strike_fmt} | {ask:.2f}/{bid:.2f} | "
+            f"{sym} [{bias_tag}] {exp} {side}{strike_fmt} | {ask:.2f}/{bid:.2f} | "
             f"sp:{spread:.2f} | v:{int(vol)} | d:{delta:.2f} | th:{theta:.2f}"
         )
 
