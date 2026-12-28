@@ -12,7 +12,7 @@ TOP_N = 8
 def send_telegram(text: str) -> None:
    token = os.environ.get("TELEGRAM_BOT_TOKEN", "").strip()
 chat_id = os.environ.get("TELEGRAM_CHAT_ID", "").strip()
-    if not token or not chat_id:
+if not token or not chat_id:
         print("TG: missing TELEGRAM_BOT_TOKEN or TELEGRAM_CHAT_ID", flush=True)
         return
     url = f"https://api.telegram.org/bot{token}/sendMessage"
