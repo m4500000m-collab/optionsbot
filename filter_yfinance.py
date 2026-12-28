@@ -24,7 +24,7 @@ def send_telegram(text: str) -> None:
     except urllib.error.HTTPError as err:
         body = err.read().decode("utf-8", errors="replace")
         print(f"TG error: {err} | {body}", flush=True)
-    except Exception as exc:
+except Exception as exc:
     print(f"TG error: {exc}", flush=True)
 
 def run_once() -> None:
