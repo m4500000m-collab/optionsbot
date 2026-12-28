@@ -69,4 +69,4 @@ def run_once() -> None:
             f"sp:{spread:.2f} | v:{int(vol)} | d:{delta:.2f} | th:{theta:.2f}"
         )
 
-    send_telegram("\n".join(lines)
+    send_telegram("\n".join(lines))
