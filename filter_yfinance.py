@@ -10,9 +10,9 @@ TOP_N = 8
 
 
 def send_telegram(text: str) -> None:
-   token = os.environ.get("TELEGRAM_BOT_TOKEN", "").strip()
-chat_id = os.environ.get("TELEGRAM_CHAT_ID", "").strip()
-if not token or not chat_id:
+    token = os.environ.get("TELEGRAM_BOT_TOKEN", "").strip()
+    chat_id = os.environ.get("TELEGRAM_CHAT_ID", "").strip()
+    if not token or not chat_id:
         print("TG: missing TELEGRAM_BOT_TOKEN or TELEGRAM_CHAT_ID", flush=True)
         return
     url = f"https://api.telegram.org/bot{token}/sendMessage"
@@ -22,7 +22,10 @@ if not token or not chat_id:
         with urllib.request.urlopen(req, timeout=15) as resp:
             print(f"TG: {resp.status}", flush=True)
     except urllib.error.HTTPError as err:
-    body = err.read().decode("utf-8", errors="replace")
+        body = err.read().decode("utf-8", errors="replace")
+        print(f"TG error: {err} | {body}", flush=True)
+    except Exception as exc:
+        print(f"TG error: {exc}", flush=True)
     print(f"TG error: {err} | {body}", flush=True)
 except Exception as exc:
     print(f"TG error: {exc}", flush=True)
