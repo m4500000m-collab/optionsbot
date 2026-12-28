@@ -46,7 +46,7 @@ def run_once() -> None:
                     if bid <= 0 or ask <= 0 or ask < bid:
                         continue
                     spread = ask - bid
-                    if spread > MAX_SPREAD or vol < MIN_VOLUME:
+                    if spread < MIN_SPREAD or spread > MAX_SPREAD or vol < MIN_VOLUME:
                         continue
                     candidates.append((vol, sym, exps[0], side, strike, bid, ask, spread))
         except Exception as exc:
