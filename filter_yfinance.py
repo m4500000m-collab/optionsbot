@@ -222,4 +222,5 @@ def run_once() -> None:
     send_telegram("\n".join(lines))
 
 
-if __name__ == "__main__":
+if _name_ == "_main_":
+    run_once()
