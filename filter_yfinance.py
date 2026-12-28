@@ -3,7 +3,7 @@ import urllib.parse
 import urllib.request
 import yfinance as yf
 
-TICKERS = ["SPY", "QQQ", "AAPL", "NVDA", "MSFT", "TSLA", "AMD", "META"]
+TICKERS = ["AAPL", "NVDA", "MSFT", "TSLA", "AMD", "META"]
 MAX_SPREAD = 0.08
 MIN_VOLUME = 500
 TOP_N = 8
