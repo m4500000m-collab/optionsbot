@@ -26,6 +26,9 @@ def send_telegram(text: str) -> None:
         print(f"TG error: {err} | {body}", flush=True)
     except Exception as exc:
         print(f"TG error: {exc}", flush=True)
+        print(f"TG error: {err} | {body}", flush=True)
+    except Exception as exc:
+        print(f"TG error: {exc}", flush=True)
     print(f"TG error: {err} | {body}", flush=True)
 except Exception as exc:
     print(f"TG error: {exc}", flush=True)
