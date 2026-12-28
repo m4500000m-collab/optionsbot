@@ -4,10 +4,9 @@ import urllib.request
 import yfinance as yf
 
 TICKERS = ["AAPL", "NVDA", "MSFT", "TSLA", "AMD", "META"]
+MIN_SPREAD = 0.01
 MAX_SPREAD = 0.08
 MIN_VOLUME = 500
-TOP_N = 8
-
 
 def send_telegram(text: str) -> None:
     token = os.environ.get("TELEGRAM_BOT_TOKEN", "").strip()
