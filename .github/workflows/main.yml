@@ -15,8 +15,9 @@ jobs:
         with:
           python-version: "3.11"
       - run: pip install -r requirements.txt
-      - name: Run scanner
-        env:
-          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
-          PYTHONWARNINGS: "ignore::DeprecationWarning"
-        run: python filter_yfinance.py
+     - name: Run scanner
+     env:
+       TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+       TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+       PYTHONWARNINGS: "ignore::DeprecationWarning"
+     run: python filter_yfinance.py
