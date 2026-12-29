@@ -1,4 +1,5 @@
 import datetime
+import json
 import math
 import os
 import urllib.parse
@@ -10,6 +11,13 @@ MIN_SPREAD = 0.01
 MAX_SPREAD = 0.08
 MIN_VOLUME = 500
 TOP_N = 8
+
+# الفلاتر والإعدادات
+MIN_DELTA = 0.70            # يفضّل عقود ITM (دلتا 0.70 فأعلى)
+MIN_DTE_DAYS = 2            # يتخطى عقود 0DTE/1DTE ويأخذ أول انتهاء بعد يومين
+CONTRACT_MULTIPLIER = 100   # مضاعف عقد الأوبشن الأمريكي (100 سهم)
+DEDUP_FILE = "last_sent.json"
+DEDUP_PRICE_CHANGE = 0.10   # يعيد إرسال العقد فقط إذا تغيّر سعره >= 10%
 
 RISK_FREE_RATE = 0.045
 DEFAULT_IV = 0.35
@@ -35,6 +43,18 @@ def _years_to_expiry(exp_str: str) -> float:
         return days / 365.0
     except Exception:
         return 7.0 / 365.0
+
+
+def pick_expiry(exps: list[str] | tuple[str, ...]) -> str:
+    today = datetime.datetime.now(datetime.timezone.utc).date()
+    for exp_str in exps:
+        try:
+            exp_date = datetime.date.fromisoformat(exp_str[:10])
+            if (exp_date - today).days >= MIN_DTE_DAYS:
+                return exp_str
+        except Exception:
+            continue
+    return exps[0]
 
 
 def approx_greeks(
@@ -102,30 +122,61 @@ def _rsi(closes: list[float], period: int = RSI_PERIOD) -> float:
     return 100.0 - (100.0 / (1.0 + rs))
 
 
+def _bias_from_history(hist) -> tuple[str | None, float]:
+    if hist is None or hist.empty or "Close" not in hist:
+        return (None, 0.0)
+    closes = [float(x) for x in hist["Close"].dropna().tolist()]
+    if len(closes) < SLOW_EMA + 2:
+        return (None, closes[-1] if closes else 0.0)
+
+    spot = closes[-1]
+    ema_fast = _ema(closes, FAST_EMA)
+    ema_slow = _ema(closes, SLOW_EMA)
+    rsi_val = _rsi(closes, RSI_PERIOD)
+
+    if ema_fast > ema_slow and spot >= ema_fast and rsi_val >= 52.0:
+        return ("C", spot)
+    if ema_fast < ema_slow and spot <= ema_fast and rsi_val <= 48.0:
+        return ("P", spot)
+    return (None, spot)
+
+
 def detect_bias(tk: yf.Ticker) -> tuple[str | None, float]:
     try:
-        hist = tk.history(period="5d", interval="15m")
-        if hist is None or hist.empty or "Close" not in hist:
-            hist = tk.history(period="1mo", interval="1d")
-        if hist is None or hist.empty or "Close" not in hist:
-            return (None, 0.0)
+        hist_15m = tk.history(period="5d", interval="15m")
+        bias_15m, spot_15m = _bias_from_history(hist_15m)
+        if bias_15m is None:
+            return (None, spot_15m)
 
-        closes = [float(x) for x in hist["Close"].dropna().tolist()]
-        if len(closes) < SLOW_EMA + 2:
-            return (None, closes[-1] if closes else 0.0)
+        # تأكيد الاتجاه على فاصل الساعة
+        hist_1h = tk.history(period="1mo", interval="1h")
+        bias_1h, _ = _bias_from_history(hist_1h)
+        if bias_1h is not None and bias_1h != bias_15m:
+            return (None, spot_15m)
 
-        spot = closes[-1]
-        ema_fast = _ema(closes, FAST_EMA)
-        ema_slow = _ema(closes, SLOW_EMA)
-        rsi_val = _rsi(closes, RSI_PERIOD)
-
-        if ema_fast > ema_slow and spot >= ema_fast and rsi_val >= 52.0:
-            return ("C", spot)
-        if ema_fast < ema_slow and spot <= ema_fast and rsi_val <= 48.0:
-            return ("P", spot)
-        return (None, spot)
+        return (bias_15m, spot_15m)
     except Exception:
         return (None, 0.0)
+
+
+def load_last_sent() -> dict[str, float]:
+    try:
+        if os.path.exists(DEDUP_FILE):
+            with open(DEDUP_FILE, "r", encoding="utf-8") as f:
+                data = json.load(f)
+                if isinstance(data, dict):
+                    return {str(k): float(v) for k, v in data.items()}
+    except Exception:
+        pass
+    return {}
+
+
+def save_last_sent(state: dict[str, float]) -> None:
+    try:
+        with open(DEDUP_FILE, "w", encoding="utf-8") as f:
+            json.dump(state, f)
+    except Exception:
+        pass
 
 
 def send_telegram(text: str) -> None:
@@ -149,9 +200,15 @@ def send_telegram(text: str) -> None:
 
 def run_once() -> None:
     print("START", flush=True)
+    last_sent = load_last_sent()
+    new_state = dict(last_sent)
+
     candidates = []
     bias_ok = 0
     sv_ok = 0
+    theta_ok = 0
+    delta_ok = 0
+    dedup_skipped = 0
 
     for sym in TICKERS:
         try:
@@ -165,7 +222,7 @@ def run_once() -> None:
                 continue
             bias_ok += 1
 
-            exp = exps[0]
+            exp = pick_expiry(exps)
             chain = tk.option_chain(exp)
             df = chain.calls if bias == "C" else chain.puts
             if df is None or df.empty:
@@ -192,14 +249,43 @@ def run_once() -> None:
                 delta, theta = approx_greeks(bias, spot, strike, exp, iv=iv)
                 if abs(theta) >= abs(delta) * 0.5:
                     continue
+                theta_ok += 1
+
+                if abs(delta) < MIN_DELTA:
+                    continue
+                delta_ok += 1
+
+                strike_fmt = int(strike) if float(strike).is_integer() else strike
+                key = f"{sym}{exp}{bias}{strike_fmt}"
+                prev_ask = last_sent.get(key)
+                if prev_ask and abs(ask - prev_ask) / prev_ask < DEDUP_PRICE_CHANGE:
+                    dedup_skipped += 1
+                    continue
+
+                contract_value = ask * CONTRACT_MULTIPLIER
                 candidates.append(
-                    (vol, sym, exp, bias, strike, bid, ask, spread, delta, theta)
+                    (
+                        vol,
+                        sym,
+                        exp,
+                        bias,
+                        strike,
+                        bid,
+                        ask,
+                        contract_value,
+                        spread,
+                        delta,
+                        theta,
+                        key,
+                    )
                 )
         except Exception as exc:
             print(f"ERR {sym}: {exc}", flush=True)
 
     print(
-        f"DIAG bias_ok={bias_ok} spread_vol_ok={sv_ok} theta_ok={len(candidates)}",
+        f"DIAG bias_ok={bias_ok} spread_vol_ok={sv_ok} "
+        f"theta_ok={theta_ok} delta_ok={delta_ok} "
+        f"dedup_skipped={dedup_skipped} new_ok={len(candidates)}",
         flush=True,
     )
 
@@ -210,15 +296,31 @@ def run_once() -> None:
         send_telegram("No matching options found.")
         return
 
-    lines = ["Options Picks (Ask/Bid):"]
-    for vol, sym, exp, side, strike, bid, ask, spread, delta, theta in top:
+    lines = ["Options Picks (ITM | Ask/Bid | Value):"]
+    for (
+        vol,
+        sym,
+        exp,
+        side,
+        strike,
+        bid,
+        ask,
+        contract_value,
+        spread,
+        delta,
+        theta,
+        key,
+    ) in top:
         strike_fmt = int(strike) if float(strike).is_integer() else strike
         bias_tag = "EMA↑" if side == "C" else "EMA↓"
+        new_state[key] = ask
         lines.append(
             f"{sym} [{bias_tag}] {exp} {side}{strike_fmt} | {ask:.2f}/{bid:.2f} | "
-            f"sp:{spread:.2f} | v:{int(vol)} | d:{delta:.2f} | th:{theta:.2f}"
+            f"val:${contract_value:.2f} | sp:{spread:.2f} | v:{int(vol)} | "
+            f"d:{delta:.2f} | th:{theta:.2f}"
         )
 
+    save_last_sent(new_state)
     send_telegram("\n".join(lines))
 
 
